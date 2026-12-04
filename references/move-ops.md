@@ -139,3 +139,23 @@ diff -q /tmp/head.md <动手前的备份>/<file>   # 一致 → 你读到的就�
 ```
 
 - 动手前**整目录备份**（`cp -r`）——回退与上面的告警核实都靠它。
+
+## 数据根迁移：从一个目录搬到另一个根（含 CLI 数据目录）
+
+场景：整个库的数据目录从 A 根搬到 B 根（如 `skills/<x>/` → `workspace/kb/<x>/`），内部同级结构不变。
+
+1. **先记断链基线**，再动手：`mdcheck <A根> --root <库根>` 记下问题总数；完成后只能在**扣掉新增文件自带的债**之后持平或更低。
+2. **整目录 `git mv`，子目录一起走**：`git mv` 对目录是 rename，**里面被 gitignore 的 payload 也会跟着搬过去**（实测一个 6 MB 的源档随目录搬了家但 git 状态里看不到）。搬完立刻核两件：payload 还在新位置；`git status` 里**没有**它出现（有 → ignore 规则失效）。
+3. **`.gitignore` 里按旧路径写的规则会静默失效**：同一次提交里把 `old/path/payload/` 改成 `new/path/payload/`，否则下次一 `git add -A` 就把二进制拖进仓库。
+4. **断链只断「跨出数据根」那一层**：同级互引（`characters/ → story/`）在整体搬运后全部存活；会断的是往上爬的引用——`../SKILL.md`、`../references/xxx.md`、指向库根的 `../INDEX.md`。按「跳几层、爬到哪」分类修，不要全库重写。
+5. **CLI 的数据根常量：只改一处定义、保留旧变量名＋fallback**，别去动几十个调用点。
+
+   ```python
+   _SKILL_ROOT = Path(__file__).resolve().parent.parent.parent
+   _KB_ROOT = _SKILL_ROOT.parents[1] / "workspace" / "kb" / "<库名>"
+   SKILL_DIR = _KB_ROOT if _KB_ROOT.is_dir() else _SKILL_ROOT   # 老布局兜底
+   ```
+
+   验收：跑一次 CLI 的本地命令（`lint`／`list`）——它读到的档数不对，就是根还没接上。
+6. **搬家会带出一批「早就存在但没被扫过」的债**：新档写入后第一轮 mdcheck 的问题数会高于基线，逐条判是「搬坏的」还是「本来就有、只是以前没扫到」；后者不算回退，但要在汇报里分开写。
+7. **库根补一份 `INDEX.md`**：kb 型库的标准是每级都有索引，搬进去的库根缺一份就是半个残库；索引里的跨层引用（指回 skill 的 SKILL.md）要写成真实相对路径，写成给人看的 `skills/x/SKILL.md` 会被检查器当相对引用报断链。
